@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
 import '../services/api_service.dart';
-import 'login_screen.dart';
+import 'esewa_payment_screen.dart';
 import 'order_history_screen.dart';
 import 'payment_history_screen.dart';
 import 'profile_screen.dart';
+import 'public_menu_screen.dart';
 import 'qr_scanner_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -20,6 +24,10 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _userType;
   int _currentIndex = 0;
   List<dynamic> _restaurantOrders = [];
+  List<dynamic> _menuItems = [];
+  bool _isMenuLoading = false;
+  static const String _menuQrPrefix = 'scanserve-menu://menu/';
+  bool get _isRestaurant => _userType == 'restaurant';
 
   @override
   void initState() {
@@ -41,9 +49,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _isLoading = false;
     });
 
-    // Load restaurant orders if restaurant
+    // Load restaurant extra data
     if (userType == 'restaurant') {
       _loadRestaurantOrders();
+      _loadRestaurantMenu();
     }
   }
 
@@ -56,15 +65,386 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _handleLogout() async {
-    await _apiService.clearAuth();
+  Future<void> _loadRestaurantMenu() async {
+    if (!_isRestaurant) return;
+
+    setState(() => _isMenuLoading = true);
+    final response = await _apiService.getRestaurantMenu();
+
     if (mounted) {
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (context) => const LoginScreen()),
-        (route) => false,
+      setState(() {
+        _menuItems = response['data'] ?? [];
+        _isMenuLoading = false;
+      });
+    }
+  }
+
+  Future<void> _saveMenuItem({
+    Map<String, dynamic>? item,
+    required String name,
+    required String description,
+    required double price,
+    required bool available,
+  }) async {
+    Map<String, dynamic> response;
+    if (item == null) {
+      response = await _apiService.addMenuItem(
+        name: name,
+        description: description.isEmpty ? null : description,
+        price: price,
+        available: available,
+      );
+    } else {
+      response = await _apiService.updateMenuItem(
+        itemId: item['_id'],
+        name: name,
+        description: description.isEmpty ? null : description,
+        price: price,
+        available: available,
       );
     }
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(response['message'] ?? 'Unable to save dish'),
+          backgroundColor: response['success'] == true ? Colors.green : Colors.red,
+        ),
+      );
+    }
+
+    if (response['success'] == true) {
+      await _loadRestaurantMenu();
+    }
+  }
+
+  Future<void> _toggleDishAvailability(String itemId, bool available) async {
+    final response = await _apiService.toggleMenuItemAvailability(
+      itemId: itemId,
+      available: available,
+    );
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(response['message'] ?? 'Unable to update dish'),
+          backgroundColor: response['success'] == true ? Colors.green : Colors.red,
+        ),
+      );
+    }
+
+    if (response['success'] == true) {
+      await _loadRestaurantMenu();
+    }
+  }
+
+  Future<void> _deleteMenuItem(String itemId) async {
+    final response = await _apiService.deleteMenuItem(itemId);
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(response['message'] ?? 'Unable to delete dish'),
+          backgroundColor: response['success'] == true ? Colors.green : Colors.red,
+        ),
+      );
+    }
+
+    if (response['success'] == true) {
+      await _loadRestaurantMenu();
+    }
+  }
+
+  void _confirmDeleteMenuItem(String itemId) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Dish'),
+        content: const Text('Are you sure you want to delete this dish?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _deleteMenuItem(itemId);
+            },
+            child: const Text(
+              'Delete',
+              style: TextStyle(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openScanner() async {
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const QRScannerScreen(),
+      ),
+    );
+    if (result != null) {
+      await _handleScanResult(result);
+    }
+  }
+
+  Future<void> _handleScanResult(String rawValue) async {
+    final scannedValue = rawValue.trim();
+    if (!mounted) return;
+
+    if (scannedValue.toLowerCase().startsWith(_menuQrPrefix)) {
+      final hotelId = scannedValue.substring(_menuQrPrefix.length);
+      if (hotelId.isNotEmpty) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => PublicMenuScreen(
+              hotelId: hotelId,
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Scanned: $scannedValue')),
+    );
+  }
+
+  String? _getRestaurantMenuLink() {
+    final id =
+        _userData?['_id']?.toString() ?? _userData?['id']?.toString() ?? '';
+    if (id.isEmpty) return null;
+    return '$_menuQrPrefix$id';
+  }
+
+  Future<void> _copyMenuLink(String link) async {
+    await Clipboard.setData(ClipboardData(text: link));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Menu link copied to clipboard')),
+    );
+  }
+
+  Widget _buildRestaurantQrCard() {
+    final link = _getRestaurantMenuLink();
+    if (link == null) {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.95),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.08),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFEFF3),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: QrImageView(
+                data: link,
+                size: 90,
+                backgroundColor: Colors.transparent,
+                eyeStyle: const QrEyeStyle(
+                  eyeShape: QrEyeShape.square,
+                  color: Color(0xFF4A0E1A),
+                ),
+                dataModuleStyle: const QrDataModuleStyle(
+                  dataModuleShape: QrDataModuleShape.square,
+                  color: Color(0xFF4A0E1A),
+                ),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Share digital menu',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF4A0E1A),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Guests scan this QR to view your live menu.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => PublicMenuScreen(
+                                  hotelId: link.replaceFirst(_menuQrPrefix, ''),
+                                  restaurantName: _userData?['restaurantName'],
+                                ),
+                              ),
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF4A0E1A),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
+                          child: const Text('Preview Menu'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: 'Copy link',
+                        onPressed: () => _copyMenuLink(link),
+                        icon: const Icon(Icons.copy_rounded),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openMenuItemSheet({Map<String, dynamic>? item}) {
+    final formKey = GlobalKey<FormState>();
+    final nameController = TextEditingController(text: item?['name'] ?? '');
+    final descController = TextEditingController(text: item?['description'] ?? '');
+    final priceController = TextEditingController(
+      text: item != null ? (item['price']?.toString() ?? '') : '',
+    );
+    bool available = item?['available'] ?? true;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Padding(
+              padding: MediaQuery.of(context).viewInsets.add(const EdgeInsets.all(24)),
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item == null ? 'Add Dish' : 'Edit Dish',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Dish Name',
+                      ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return 'Please enter dish name';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: descController,
+                      decoration: const InputDecoration(
+                        labelText: 'Description (optional)',
+                      ),
+                      maxLines: 2,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: priceController,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Price (Rs.)',
+                      ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return 'Please enter price';
+                        }
+                        final val = double.tryParse(value);
+                        if (val == null || val <= 0) {
+                          return 'Please enter a valid price';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Available'),
+                      value: available,
+                      onChanged: (val) {
+                        setModalState(() => available = val);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () async {
+                          if (formKey.currentState?.validate() ?? false) {
+                            final price = double.parse(priceController.text);
+                            Navigator.pop(context);
+                            await _saveMenuItem(
+                              item: item,
+                              name: nameController.text.trim(),
+                              description: descController.text.trim(),
+                              price: price,
+                              available: available,
+                            );
+                          }
+                        },
+                        child: Text(item == null ? 'Add Dish' : 'Save Changes'),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   String _getUserName() {
@@ -73,90 +453,233 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_userType == 'customer') {
       return _userData!['username'] ?? _userData!['name'] ?? 'Customer';
     } else {
-      return _userData!['contact'] ?? 'Restaurant';
+      return _userData!['restaurantName'] ?? _userData!['contact'] ?? 'Restaurant';
     }
   }
 
   Widget _buildCustomerHome() {
+    final points = _userData?['points'] ?? 0;
+    final quickActions = [
+      {
+        'title': 'Scan to Order',
+        'subtitle': 'Access menus instantly',
+        'icon': Icons.qr_code_scanner,
+        'onTap': () => _openScanner(),
+      },
+      {
+        'title': 'Pay via eSewa',
+        'subtitle': 'Secure digital payments',
+        'icon': Icons.account_balance_wallet_outlined,
+        'onTap': () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const EsewaPaymentScreen(),
+            ),
+          );
+        },
+      },
+      {
+        'title': 'My Orders',
+        'subtitle': 'Track your history',
+        'icon': Icons.receipt_long,
+        'onTap': () => setState(() => _currentIndex = 1),
+      },
+    ];
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 32, 24, 120),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFFFB6C1), Color(0xFFFFE3EC)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(32),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.08),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Welcome back,',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: const Color(0xFF4A0E1A).withOpacity(0.8),
+                      ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _getUserName(),
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                        color: const Color(0xFF4A0E1A),
+                        fontWeight: FontWeight.w800,
+                      ),
+                ),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StatPill(
+                        title: 'Reward Points',
+                        value: points.toString(),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _StatPill(
+                        title: 'Membership',
+                        value: 'Foodie',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 32),
+          Text(
+            'Quick actions',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+          ),
+          const SizedBox(height: 12),
+          ...quickActions.map(
+            (action) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _QuickActionButton(
+                title: action['title'] as String,
+                subtitle: action['subtitle'] as String,
+                icon: action['icon'] as IconData,
+                onTap: action['onTap'] as VoidCallback,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRestaurantHome() {
     return Column(
       children: [
-        // Welcome Section - Centered
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(28),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Text(
+                  'Welcome To',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: Colors.white.withOpacity(0.85),
+                        letterSpacing: 0.8,
+                      ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  (_userData?['restaurantName'] ?? 'ScanServe Partner').toUpperCase(),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.2,
+                      ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Contact: ${_userData?['contact'] ?? '-'}',
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: Colors.white.withOpacity(0.8),
+                        letterSpacing: 0.5,
+                      ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _buildRestaurantQrCard(),
+        const SizedBox(height: 12),
         Expanded(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(32),
+                topRight: Radius.circular(32),
+              ),
+            ),
+            child: DefaultTabController(
+              length: 2,
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    'Welcome To',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          color: Colors.white.withOpacity(0.9),
-                          fontSize: 20,
-                          letterSpacing: 0.5,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    child: Container(
+                      height: 56,
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFEEF2),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: TabBar(
+                        indicator: BoxDecoration(
+                          color: const Color(0xFF4A0E1A),
+                          borderRadius: BorderRadius.circular(20),
                         ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'ScanServe, ${_getUserName()}',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 28,
-                          letterSpacing: 0.3,
+                        labelColor: Colors.white,
+                        unselectedLabelColor: const Color(0xFF4A0E1A),
+                        labelStyle: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
                         ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Your Points: ${_userData?['points'] ?? 0}',
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          color: Colors.white.withOpacity(0.8),
-                          fontSize: 16,
+                        unselectedLabelStyle: const TextStyle(
                           fontWeight: FontWeight.w500,
+                          fontSize: 14,
                         ),
-                  ),
-                  const SizedBox(height: 60),
-                  // Action Buttons
-                  FractionallySizedBox(
-                    widthFactor: 0.85,
-                    child: _HomeActionButton(
-                      label: 'Scan to Order',
-                      onTap: () async {
-                        final result = await Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const QRScannerScreen(),
+                        tabs: const [
+                          Tab(
+                            child: SizedBox(
+                              height: 36,
+                              child: Center(child: Text('Orders')),
+                            ),
                           ),
-                        );
-                        if (result != null) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Scanned: $result')),
-                          );
-                        }
-                      },
+                          Tab(
+                            child: SizedBox(
+                              height: 36,
+                              child: Center(child: Text('Menu')),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  FractionallySizedBox(
-                    widthFactor: 0.85,
-                    child: _HomeActionButton(
-                      label: 'Pay via eSewa',
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Opening Payment...')),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FractionallySizedBox(
-                    widthFactor: 0.85,
-                    child: _HomeActionButton(
-                      label: 'My orders',
-                      onTap: () {
-                        setState(() => _currentIndex = 1);
-                      },
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        _buildRestaurantOrdersTab(),
+                        _buildRestaurantMenuTab(),
+                      ],
                     ),
                   ),
                 ],
@@ -168,76 +691,123 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildRestaurantHome() {
-    return Column(
-      children: [
-        // Header
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 32, 24, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Welcome To',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: Colors.white.withOpacity(0.85),
-                      letterSpacing: 0.6,
-                    ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'ScanServe, ${_getUserName()}',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.4,
-                    ),
-              ),
-            ],
-          ),
-        ),
-        // Orders List
-        Expanded(
-          child: Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(32),
-                topRight: Radius.circular(32),
+  Widget _buildRestaurantOrdersTab() {
+    if (_restaurantOrders.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.receipt_long,
+              size: 80,
+              color: Colors.grey[300],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'No orders yet',
+              style: TextStyle(
+                color: Colors.grey[600],
+                fontSize: 18,
               ),
             ),
-            child: _restaurantOrders.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.restaurant_menu,
-                          size: 80,
-                          color: Colors.grey[300],
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'No orders yet',
-                          style: TextStyle(
-                            color: Colors.grey[600],
-                            fontSize: 18,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                : RefreshIndicator(
-                    onRefresh: _loadRestaurantOrders,
-                    child: ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _restaurantOrders.length,
-                      itemBuilder: (context, index) {
-                        final order = _restaurantOrders[index];
-                        return _RestaurantOrderCard(order: order);
-                      },
-                    ),
-                  ),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _loadRestaurantOrders,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: _restaurantOrders.length,
+        itemBuilder: (context, index) {
+          final order = _restaurantOrders[index];
+          return _RestaurantOrderCard(order: order);
+        },
+      ),
+    );
+  }
+
+  Widget _buildRestaurantMenuTab() {
+    if (_isMenuLoading) {
+      return const Center(
+        child: CircularProgressIndicator(),
+      );
+    }
+
+    if (_menuItems.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.restaurant_menu,
+              size: 80,
+              color: Colors.grey[300],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'No dishes added yet',
+              style: TextStyle(
+                color: Colors.grey[600],
+                fontSize: 18,
+              ),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => _openMenuItemSheet(),
+                icon: const Icon(Icons.add),
+                label: const Text('Add Dish'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF4A0E1A),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () => _openMenuItemSheet(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add Dish'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF4A0E1A),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _loadRestaurantMenu,
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: _menuItems.length,
+              itemBuilder: (context, index) {
+                final item = _menuItems[index];
+                return _RestaurantMenuCard(
+                  item: item,
+                  onToggleAvailability: (value) =>
+                      _toggleDishAvailability(item['_id'], value),
+                  onEdit: () => _openMenuItemSheet(item: item),
+                  onDelete: () => _confirmDeleteMenuItem(item['_id']),
+                );
+              },
+            ),
           ),
         ),
       ],
@@ -251,7 +821,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    if (_userType == 'restaurant') {
+    if (_isRestaurant) {
       return _buildRestaurantHome();
     } else {
       return _buildCustomerHome();
@@ -262,6 +832,22 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF4A0E1A),
+      floatingActionButton: _isRestaurant
+          ? null
+          : FloatingActionButton(
+              backgroundColor: Colors.white,
+              elevation: 4,
+              onPressed: _openScanner,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(28),
+              ),
+              child: const Icon(
+                Icons.qr_code_scanner,
+                color: Color(0xFF4A0E1A),
+                size: 28,
+              ),
+            ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       body: SafeArea(
         bottom: false,
         child: _currentIndex == 0
@@ -278,40 +864,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         onBack: () => setState(() => _currentIndex = 0),
                       ),
       ),
-      floatingActionButton: FloatingActionButton(
-        backgroundColor: Colors.white,
-        elevation: 4,
-        onPressed: () async {
-          if (_userType == 'restaurant') {
-            // Restaurant can generate QR code (future feature)
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('QR Code generation coming soon!')),
-            );
-          } else {
-            // Customer scans QR
-            final result = await Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const QRScannerScreen(),
-              ),
-            );
-            if (result != null && mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Scanned: $result')),
-              );
-            }
-          }
-        },
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-        ),
-        child: const Icon(
-          Icons.qr_code_scanner,
-          color: Color(0xFF4A0E1A),
-          size: 28,
-        ),
-      ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       // Bottom Navigation - Fixed overflow
       bottomNavigationBar: SafeArea(
         child: ClipRRect(
@@ -320,15 +872,13 @@ class _HomeScreenState extends State<HomeScreen> {
             topRight: Radius.circular(26),
           ),
           child: Container(
-            height: 70,
+            height: 86,
             color: Colors.white,
             child: BottomAppBar(
               color: Colors.transparent,
               elevation: 0,
-              shape: const CircularNotchedRectangle(),
-              notchMargin: 8,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -344,7 +894,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       isSelected: _currentIndex == 1,
                       onTap: () => setState(() => _currentIndex = 1),
                     ),
-                    const SizedBox(width: 48),
                     _NavBarItem(
                       icon: Icons.receipt_long,
                       label: 'Payments',
@@ -368,34 +917,108 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _HomeActionButton extends StatelessWidget {
-  final String label;
+class _QuickActionButton extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
   final VoidCallback onTap;
 
-  const _HomeActionButton({
-    required this.label,
+  const _QuickActionButton({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return ElevatedButton(
-      onPressed: onTap,
-      style: ElevatedButton.styleFrom(
-        backgroundColor: const Color(0xFFF7E4E6),
-        foregroundColor: const Color(0xFF4A0E1A),
-        elevation: 0,
-        padding: const EdgeInsets.symmetric(vertical: 18),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(24),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(24),
         ),
-        textStyle: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.2,
+        child: Row(
+          children: [
+            Container(
+              height: 48,
+              width: 48,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFEEF2),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(icon, color: const Color(0xFF4A0E1A)),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF4A0E1A),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      color: Colors.grey.shade600,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.arrow_forward_ios, size: 16, color: Color(0xFF4A0E1A)),
+          ],
         ),
       ),
-      child: Text(label),
+    );
+  }
+}
+
+class _StatPill extends StatelessWidget {
+  final String title;
+  final String value;
+
+  const _StatPill({required this.title, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF4A0E1A),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            title,
+            style: TextStyle(
+              color: Colors.grey.shade600,
+              fontSize: 13,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -558,6 +1181,119 @@ class _RestaurantOrderCard extends StatelessWidget {
       default:
         return Colors.grey;
     }
+  }
+}
+
+class _RestaurantMenuCard extends StatelessWidget {
+  final Map<String, dynamic> item;
+  final ValueChanged<bool> onToggleAvailability;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  const _RestaurantMenuCard({
+    required this.item,
+    required this.onToggleAvailability,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isAvailable = item['available'] == true;
+    final String price = (item['price'] ?? 0).toString();
+    final String description = (item['description'] ?? '').toString();
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item['name'] ?? 'Untitled Dish',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        description.isEmpty ? 'No description provided' : description,
+                        style: TextStyle(
+                          color: Colors.grey[600],
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  'Rs. $price',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                    color: Color(0xFF4A0E1A),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: isAvailable ? Colors.green.withOpacity(0.1) : Colors.red.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        isAvailable ? 'Available' : 'Unavailable',
+                        style: TextStyle(
+                          color: isAvailable ? Colors.green : Colors.red,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Switch(
+                      value: isAvailable,
+                      activeThumbColor: const Color(0xFF4A0E1A),
+                      activeTrackColor: const Color(0x804A0E1A),
+                      onChanged: onToggleAvailability,
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: onEdit,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      onPressed: onDelete,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

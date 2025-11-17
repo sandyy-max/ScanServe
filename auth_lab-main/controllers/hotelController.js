@@ -13,13 +13,14 @@ const generateToken = (hotelId) => {
 // Register Hotel
 exports.register = async (req, res) => {
   try {
-    const { contact, password, confirmPassword, panNumber, privacyPolicyAccepted } = req.body;
+    const { restaurantName, contact, password, confirmPassword, panNumber, privacyPolicyAccepted } = req.body;
+    const normalizedRestaurantName = restaurantName ? restaurantName.trim() : '';
 
     // Validate required fields
-    if (!contact || !password || !confirmPassword || !panNumber) {
+    if (!normalizedRestaurantName || !contact || !password || !confirmPassword || !panNumber) {
       return res.status(400).json({ 
         success: false,
-        message: "Contact, password, confirm password, and PAN number are required" 
+        message: "Restaurant name, contact, password, confirm password, and PAN number are required" 
       });
     }
 
@@ -61,6 +62,7 @@ exports.register = async (req, res) => {
 
     // Create new hotel
     const newHotel = new Hotel({
+      restaurantName: normalizedRestaurantName,
       contact,
       panNumber: panNumber.toUpperCase(),
       password,
@@ -78,6 +80,7 @@ exports.register = async (req, res) => {
       token,
       hotel: {
         id: newHotel._id,
+        restaurantName: newHotel.restaurantName,
         contact: newHotel.contact,
         panNumber: newHotel.panNumber,
         isVerified: newHotel.isVerified
@@ -133,6 +136,7 @@ exports.login = async (req, res) => {
       token,
       hotel: {
         id: hotel._id,
+        restaurantName: hotel.restaurantName,
         contact: hotel.contact,
         panNumber: hotel.panNumber,
         isVerified: hotel.isVerified
@@ -177,7 +181,7 @@ exports.getProfile = async (req, res) => {
 // Update Hotel Profile
 exports.updateProfile = async (req, res) => {
   try {
-    const { contact, panNumber } = req.body;
+    const { restaurantName, contact, panNumber } = req.body;
     
     const updateData = {};
     if (contact) {
@@ -201,6 +205,16 @@ exports.updateProfile = async (req, res) => {
         success: false,
         message: "PAN number cannot be changed" 
       });
+    }
+
+    if (restaurantName !== undefined) {
+      if (!restaurantName || !restaurantName.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Restaurant name cannot be empty"
+        });
+      }
+      updateData.restaurantName = restaurantName.trim();
     }
 
     const updatedHotel = await Hotel.findByIdAndUpdate(

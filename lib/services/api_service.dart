@@ -97,6 +97,7 @@ class ApiService {
 
   // Register Hotel/Restaurant
   Future<Map<String, dynamic>> registerHotel({
+    required String restaurantName,
     required String contact,
     required String panNumber,
     required String password,
@@ -106,6 +107,7 @@ class ApiService {
         Uri.parse('$baseUrl/hotels/register'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
+          'restaurantName': restaurantName,
           'contact': contact,
           'panNumber': panNumber,
           'password': password,
@@ -498,6 +500,325 @@ class ApiService {
         'success': false,
         'message': 'Error: $e',
         'data': [],
+      };
+    }
+  }
+
+  // Menu management for restaurants
+  Future<Map<String, dynamic>> getRestaurantMenu() async {
+    try {
+      final token = await _getToken();
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Not authenticated',
+          'data': [],
+        };
+      }
+
+      final response = await http.get(
+        Uri.parse('$baseUrl/menu/me'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true) {
+          return {
+            'success': true,
+            'data': data['data'] ?? [],
+          };
+        }
+        return {
+          'success': false,
+          'message': data['message'] ?? 'Failed to fetch menu items',
+          'data': [],
+        };
+      } else {
+        try {
+          final data = jsonDecode(response.body);
+          return {
+            'success': false,
+            'message': data['message'] ?? 'Failed to fetch menu items',
+            'data': [],
+          };
+        } catch (_) {
+          return {
+            'success': false,
+            'message': 'Failed to fetch menu items with status ${response.statusCode}',
+            'data': [],
+          };
+        }
+      }
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
+        'data': [],
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> addMenuItem({
+    required String name,
+    required double price,
+    String? description,
+    bool available = true,
+  }) async {
+    try {
+      final token = await _getToken();
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Not authenticated',
+        };
+      }
+
+      final response = await http.post(
+        Uri.parse('$baseUrl/menu'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'name': name,
+          'price': price,
+          'description': description,
+          'available': available,
+        }),
+      );
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return {
+          'success': data['success'] == true,
+          'message': data['message'] ?? 'Menu item created',
+          'data': data['data'],
+        };
+      }
+      return {
+        'success': false,
+        'message': data['message'] ?? 'Failed to create menu item',
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> updateMenuItem({
+    required String itemId,
+    String? name,
+    String? description,
+    double? price,
+    bool? available,
+  }) async {
+    try {
+      final token = await _getToken();
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Not authenticated',
+        };
+      }
+
+      final response = await http.put(
+        Uri.parse('$baseUrl/menu/$itemId'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          if (name != null) 'name': name,
+          if (description != null) 'description': description,
+          if (price != null) 'price': price,
+          if (available != null) 'available': available,
+        }),
+      );
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return {
+          'success': data['success'] == true,
+          'message': data['message'] ?? 'Menu item updated',
+          'data': data['data'],
+        };
+      }
+      return {
+        'success': false,
+        'message': data['message'] ?? 'Failed to update menu item',
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> toggleMenuItemAvailability({
+    required String itemId,
+    required bool available,
+  }) async {
+    try {
+      final token = await _getToken();
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Not authenticated',
+        };
+      }
+
+      final response = await http.patch(
+        Uri.parse('$baseUrl/menu/$itemId/availability'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({'available': available}),
+      );
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return {
+          'success': data['success'] == true,
+          'message': data['message'] ?? 'Availability updated',
+          'data': data['data'],
+        };
+      }
+      return {
+        'success': false,
+        'message': data['message'] ?? 'Failed to update availability',
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> deleteMenuItem(String itemId) async {
+    try {
+      final token = await _getToken();
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Not authenticated',
+        };
+      }
+
+      final response = await http.delete(
+        Uri.parse('$baseUrl/menu/$itemId'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+      );
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return {
+          'success': data['success'] == true,
+          'message': data['message'] ?? 'Menu item deleted',
+        };
+      }
+      return {
+        'success': false,
+        'message': data['message'] ?? 'Failed to delete menu item',
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> getPublicMenu(String hotelId) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/menu/$hotelId'),
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      );
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return {
+          'success': data['success'] == true,
+          'restaurant': data['restaurant'],
+          'data': data['data'] ?? [],
+        };
+      }
+      return {
+        'success': false,
+        'message': data['message'] ?? 'Failed to fetch menu',
+        'data': [],
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
+        'data': [],
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> createPayment({
+    required String orderId,
+    required double amount,
+    String paymentMethod = 'eSewa',
+    String status = 'pending',
+    String? transactionId,
+  }) async {
+    try {
+      final token = await _getToken();
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Not authenticated',
+        };
+      }
+
+      final response = await http.post(
+        Uri.parse('$baseUrl/payments'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'orderId': orderId,
+          'amount': amount,
+          'paymentMethod': paymentMethod,
+          'transactionId': transactionId,
+          'status': status,
+        }),
+      );
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return {
+          'success': data['success'] == true,
+          'message': data['message'] ?? 'Payment recorded',
+          'data': data['payment'],
+        };
+      }
+
+      return {
+        'success': false,
+        'message': data['message'] ?? 'Failed to create payment',
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
       };
     }
   }

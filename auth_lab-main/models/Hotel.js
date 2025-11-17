@@ -2,6 +2,12 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
 const hotelSchema = new mongoose.Schema({
+  restaurantName: {
+    type: String,
+    required: [true, 'Restaurant name is required'],
+    trim: true,
+    maxlength: [100, 'Restaurant name must be less than 100 characters']
+  },
   contact: {
     type: String,
     required: [true, 'Contact is required'],

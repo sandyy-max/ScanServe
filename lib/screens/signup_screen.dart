@@ -28,6 +28,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   // Restaurant fields
   final _panController = TextEditingController();
+  final _restaurantNameController = TextEditingController();
 
   bool _agreeToPrivacy = false;
   bool _isLoading = false;
@@ -41,6 +42,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     _panController.dispose();
+    _restaurantNameController.dispose();
     super.dispose();
   }
 
@@ -70,6 +72,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
         } else {
           // Hotel/Restaurant registration
           response = await _apiService.registerHotel(
+            restaurantName: _restaurantNameController.text.trim(),
             contact: _contactController.text.trim(),
             panNumber: _panController.text.trim().toUpperCase(),
             password: _passwordController.text,
@@ -224,6 +227,25 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                   }
                                   if (value.length < 3) {
                                     return 'Username must be at least 3 characters';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+
+                            // Restaurant name field
+                            if (isRestaurant) ...[
+                              CustomTextField(
+                                controller: _restaurantNameController,
+                                hintText: 'Restaurant Name',
+                                prefixIcon: Icons.storefront,
+                                validator: (value) {
+                                  if (value == null || value.isEmpty) {
+                                    return 'Please enter your restaurant name';
+                                  }
+                                  if (value.length < 3) {
+                                    return 'Restaurant name must be at least 3 characters';
                                   }
                                   return null;
                                 },

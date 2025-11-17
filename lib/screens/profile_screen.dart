@@ -112,7 +112,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 child: Text(
                                   _userType == 'customer'
                                       ? (_userData!['name'] ?? 'U')[0].toUpperCase()
-                                      : 'R',
+                                      : (_userData!['restaurantName'] ?? 'R')[0].toUpperCase(),
                                   style: const TextStyle(
                                     fontSize: 42,
                                     color: Colors.white,
@@ -126,7 +126,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           Text(
                             _userType == 'customer'
                                 ? (_userData!['name'] ?? 'User')
-                                : 'Restaurant',
+                                : (_userData!['restaurantName'] ?? 'Restaurant'),
                             style: const TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.bold,
@@ -210,6 +210,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     value: _userData!['phoneNumber'] ?? 'N/A',
                                   ),
                                 ] else ...[
+                                  _InfoRow(
+                                    icon: Icons.storefront_outlined,
+                                    label: 'Restaurant Name',
+                                    value: _userData!['restaurantName'] ?? 'N/A',
+                                  ),
+                                  const SizedBox(height: 16),
                                   _InfoRow(
                                     icon: Icons.phone_outlined,
                                     label: 'Contact',

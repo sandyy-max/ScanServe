@@ -41,7 +41,7 @@ exports.createPayment = async (req, res) => {
       });
     }
 
-    const { orderId, amount, paymentMethod, transactionId } = req.body;
+    const { orderId, amount, paymentMethod = 'eSewa', transactionId, status = 'pending' } = req.body;
 
     // Validate required fields
     if (!orderId || !amount) {
@@ -73,16 +73,18 @@ exports.createPayment = async (req, res) => {
       customerId: req.userId,
       orderId: orderId,
       amount: amount || order.total,
-      paymentMethod: paymentMethod || 'eSewa',
-      transactionId: transactionId,
-      status: 'completed'
+      paymentMethod,
+      transactionId: transactionId || null,
+      status: status || 'pending'
     });
 
     await newPayment.save();
 
-    // Update order status to completed
-    order.status = 'completed';
-    await order.save();
+    // Update order status when payment is confirmed
+    if ((status || '').toLowerCase() === 'completed') {
+      order.status = 'completed';
+      await order.save();
+    }
 
     res.status(201).json({
       success: true,

@@ -5,6 +5,7 @@ const authMiddleware = require('../middleware/authMiddleware');
 
 // Protected routes
 router.get('/history', authMiddleware.verifyToken, paymentController.getPaymentHistory);
+router.post('/', authMiddleware.verifyToken, paymentController.createPayment);
 
 module.exports = router;
 
