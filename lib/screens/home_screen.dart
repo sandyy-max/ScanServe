@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../services/api_service.dart';
-import 'esewa_payment_screen.dart';
+import '../services/esewa_gateway.dart';
 import 'order_history_screen.dart';
 import 'payment_history_screen.dart';
 import 'profile_screen.dart';
@@ -229,6 +229,165 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Menu link copied to clipboard')),
+    );
+  }
+
+  void _openEsewaPaymentSheet() {
+    final formKey = GlobalKey<FormState>();
+    final amountController = TextEditingController();
+    final orderIdController =
+        TextEditingController(text: 'SS-${DateTime.now().millisecondsSinceEpoch}');
+    final remarksController = TextEditingController();
+    bool isProcessing = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (modalContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              padding:
+                  MediaQuery.of(context).viewInsets.add(const EdgeInsets.all(24)),
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade300,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    Text(
+                      'Pay via eSewa',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: amountController,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Amount (NPR)',
+                        prefixIcon: Icon(Icons.currency_rupee),
+                      ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return 'Enter amount';
+                        }
+                        final parsed = double.tryParse(value);
+                        if (parsed == null || parsed <= 0) {
+                          return 'Enter valid amount';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: orderIdController,
+                      decoration: const InputDecoration(
+                        labelText: 'Order ID / Reference',
+                        prefixIcon: Icon(Icons.receipt_long),
+                      ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return 'Order reference is required';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: remarksController,
+                      decoration: const InputDecoration(
+                        labelText: 'Remarks (optional)',
+                        prefixIcon: Icon(Icons.note_alt_outlined),
+                      ),
+                      maxLines: 2,
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: isProcessing
+                            ? null
+                            : () async {
+                                if (!(formKey.currentState?.validate() ?? false)) {
+                                  return;
+                                }
+                                final amount =
+                                    double.parse(amountController.text.trim());
+                                final orderId = orderIdController.text.trim();
+                                final remarks = remarksController.text.trim();
+                                setSheetState(() => isProcessing = true);
+                                try {
+                                  await EsewaGateway.launchPayment(
+                                    context: this.context,
+                                    amount: amount,
+                                    orderId: orderId,
+                                    remarks:
+                                        remarks.isEmpty ? null : remarks,
+                                  );
+                                  if (!mounted) return;
+                                  Navigator.pop(modalContext);
+                                  ScaffoldMessenger.of(this.context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                          'Opening eSewa. Complete payment to finish.'),
+                                    ),
+                                  );
+                                } catch (e) {
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(this.context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(e.toString()),
+                                      ),
+                                    );
+                                  }
+                                } finally {
+                                  if (mounted) {
+                                    setSheetState(() => isProcessing = false);
+                                  }
+                                }
+                              },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF4A0E1A),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        child: isProcessing
+                            ? const SizedBox(
+                                height: 22,
+                                width: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Proceed to eSewa',
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -470,14 +629,7 @@ class _HomeScreenState extends State<HomeScreen> {
         'title': 'Pay via eSewa',
         'subtitle': 'Secure digital payments',
         'icon': Icons.account_balance_wallet_outlined,
-        'onTap': () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const EsewaPaymentScreen(),
-            ),
-          );
-        },
+        'onTap': () => _openEsewaPaymentSheet(),
       },
       {
         'title': 'My Orders',

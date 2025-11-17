@@ -171,7 +171,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        isRestaurant ? 'Join Beatify Today!' : 'Join Beatify Today!',
+                        isRestaurant ? 'Join ScanServe Today!' : 'Join ScanServe Today!',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: Colors.white.withOpacity(0.9),
                         ),

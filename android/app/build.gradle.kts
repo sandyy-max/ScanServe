@@ -42,3 +42,8 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    debugImplementation(files("libs/eSewaPaymentSdk-debug.aar"))
+    releaseImplementation(files("libs/eSewaPaymentSdk-release.aar"))
+}

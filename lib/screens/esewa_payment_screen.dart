@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
-
-import '../services/api_service.dart';
+import '../services/esewa_gateway.dart';
 
 class EsewaPaymentScreen extends StatefulWidget {
   const EsewaPaymentScreen({super.key});
@@ -15,7 +13,6 @@ class _EsewaPaymentScreenState extends State<EsewaPaymentScreen> {
   final _amountController = TextEditingController();
   final _orderIdController = TextEditingController();
   final _remarksController = TextEditingController();
-  final _apiService = ApiService();
   bool _isProcessing = false;
 
   @override
@@ -36,39 +33,12 @@ class _EsewaPaymentScreenState extends State<EsewaPaymentScreen> {
     setState(() => _isProcessing = true);
 
     try {
-      final esewaUri = Uri.https(
-        EsewaConfig.gatewayHost,
-        EsewaConfig.gatewayPath,
-        {
-          'amt': amount.toStringAsFixed(2),
-          'pdc': '0',
-          'psc': '0',
-          'txAmt': '0',
-          'tAmt': amount.toStringAsFixed(2),
-          'pid': orderId,
-          'scd': EsewaConfig.merchantCode,
-          'su': EsewaConfig.successUrl,
-          'fu': EsewaConfig.failureUrl,
-          if (remarks.isNotEmpty) 'remarks': remarks,
-        },
+      await EsewaGateway.launchPayment(
+        context: context,
+        amount: amount,
+        orderId: orderId,
+        remarks: remarks.isEmpty ? null : remarks,
       );
-
-      if (!await launchUrl(esewaUri, mode: LaunchMode.externalApplication)) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Unable to open eSewa. Please try again later.'),
-            ),
-          );
-        }
-      } else {
-        await _apiService.createPayment(
-          orderId: orderId,
-          amount: amount,
-          transactionId: null,
-          status: 'pending',
-        );
-      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -185,14 +155,5 @@ class _EsewaPaymentScreenState extends State<EsewaPaymentScreen> {
       ),
     );
   }
-}
-
-class EsewaConfig {
-  static const gatewayHost = 'uat.esewa.com.np';
-  static const gatewayPath = '/epay/main';
-  // Replace with production merchant code before going live.
-  static const merchantCode = 'EPAYTEST';
-  static const successUrl = 'https://scanserve.app/esewa-success';
-  static const failureUrl = 'https://scanserve.app/esewa-failure';
 }
 
