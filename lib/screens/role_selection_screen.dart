@@ -25,18 +25,20 @@ class RoleSelectionScreen extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // Restaurant illustration placeholder
+                  // Custom illustration / logo
                   Container(
                     height: 200,
                     width: 200,
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.1),
+                      color: Colors.white.withOpacity(0.15),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(
-                      Icons.restaurant_menu,
-                      size: 100,
-                      color: Colors.white.withOpacity(0.8),
+                    padding: const EdgeInsets.all(20),
+                    child: ClipOval(
+                      child: Image.asset(
+                        'assets/images/food_tray.png',
+                        fit: BoxFit.cover,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 48),
