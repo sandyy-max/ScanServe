@@ -15,17 +15,29 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
   List<dynamic> _orders = [];
   bool _isLoading = true;
   String? _cancellingOrderId;
+  String? _updatingOrderId;
+  bool _isRestaurant = false;
 
   @override
   void initState() {
     super.initState();
-    _loadOrderHistory();
+    _checkUserType();
+  }
+
+  Future<void> _checkUserType() async {
+    final userType = await _apiService.getUserType();
+    setState(() {
+      _isRestaurant = userType == 'restaurant';
+    });
+    await _loadOrderHistory();
   }
 
   Future<void> _loadOrderHistory() async {
     setState(() => _isLoading = true);
     
-    final response = await _apiService.getOrderHistory();
+    final response = _isRestaurant
+        ? await _apiService.getRestaurantOrders()
+        : await _apiService.getOrderHistory();
     
     setState(() {
       if (response['success']) {
@@ -53,6 +65,20 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
     }
   }
 
+  Future<void> _updateOrderStatus(String orderId, String status) async {
+    setState(() => _updatingOrderId = orderId);
+    final response = await _apiService.updateOrderStatus(
+      orderId: orderId,
+      status: status,
+    );
+    if (!mounted) return;
+    _showSnack(response['message'] ?? 'Status updated');
+    setState(() => _updatingOrderId = null);
+    if (response['success'] == true) {
+      await _loadOrderHistory();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -70,9 +96,9 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
             }
           },
         ),
-        title: const Text(
-          'Order History',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        title: Text(
+          _isRestaurant ? 'Restaurant Orders' : 'Order History',
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
         iconTheme: const IconThemeData(color: Colors.white),
       ),
@@ -90,7 +116,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        'No orders yet',
+                        _isRestaurant ? 'No orders received yet' : 'No orders yet',
                         style: TextStyle(
                           color: Colors.white.withOpacity(0.7),
                           fontSize: 18,
@@ -117,10 +143,15 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                         final orderId = order['_id']?.toString() ?? '';
                         return _OrderCard(
                           order: order,
-                          onCancel: order['status'] == 'pending'
+                          isRestaurant: _isRestaurant,
+                          onCancel: !_isRestaurant && order['status'] == 'pending'
                               ? () => _cancelOrder(orderId)
                               : null,
+                          onUpdateStatus: _isRestaurant
+                              ? (status) => _updateOrderStatus(orderId, status)
+                              : null,
                           isCancelling: _cancellingOrderId == orderId,
+                          isUpdating: _updatingOrderId == orderId,
                         );
                       },
                     ),
@@ -132,13 +163,19 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
 
 class _OrderCard extends StatelessWidget {
   final Map<String, dynamic> order;
+  final bool isRestaurant;
   final VoidCallback? onCancel;
+  final Function(String)? onUpdateStatus;
   final bool isCancelling;
+  final bool isUpdating;
 
   const _OrderCard({
     required this.order,
+    this.isRestaurant = false,
     this.onCancel,
+    this.onUpdateStatus,
     this.isCancelling = false,
+    this.isUpdating = false,
   });
 
   @override
@@ -192,6 +229,30 @@ class _OrderCard extends StatelessWidget {
               'Date: $date',
               style: TextStyle(color: Colors.grey[600]),
             ),
+            if (isRestaurant && order['customerId'] != null) ...[
+              const SizedBox(height: 8),
+              if (order['customerId'] is Map) ...[
+                Text(
+                  'Customer: ${order['customerId']['name'] ?? 'N/A'}',
+                  style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w500),
+                ),
+                if (order['customerId']['phoneNumber'] != null)
+                  Text(
+                    'Phone: ${order['customerId']['phoneNumber']}',
+                    style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                  ),
+              ] else if (order['customerName'] != null) ...[
+                Text(
+                  'Customer: ${order['customerName']}',
+                  style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w500),
+                ),
+                if (order['customerPhone'] != null)
+                  Text(
+                    'Phone: ${order['customerPhone']}',
+                    style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                  ),
+              ],
+            ],
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -229,7 +290,25 @@ class _OrderCard extends StatelessWidget {
                 );
               }).toList(),
             ],
-            if (onCancel != null) ...[
+            if (isRestaurant && onUpdateStatus != null) ...[
+              const SizedBox(height: 16),
+              const Divider(),
+              const SizedBox(height: 12),
+              Text(
+                'Update Status',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                  color: Colors.grey[800],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _getStatusButtons(context),
+              ),
+            ] else if (onCancel != null) ...[
               const SizedBox(height: 12),
               Align(
                 alignment: Alignment.centerRight,
@@ -252,10 +331,106 @@ class _OrderCard extends StatelessWidget {
     );
   }
 
+  List<Widget> _getStatusButtons(BuildContext context) {
+    final currentStatus = (order['status'] ?? 'pending').toString().toLowerCase();
+    final buttons = <Widget>[];
+
+    final statusFlow = [
+      {'status': 'confirmed', 'label': 'Confirm', 'icon': Icons.check_circle_outline, 'color': Colors.blue},
+      {'status': 'preparing', 'label': 'Preparing', 'icon': Icons.restaurant, 'color': Colors.orange},
+      {'status': 'ready', 'label': 'Ready', 'icon': Icons.done_all, 'color': Colors.purple},
+      {'status': 'completed', 'label': 'Complete', 'icon': Icons.check_circle, 'color': Colors.green},
+      {'status': 'cancelled', 'label': 'Cancel', 'icon': Icons.cancel, 'color': Colors.red},
+    ];
+
+    for (var statusInfo in statusFlow) {
+      final status = statusInfo['status'] as String;
+      final label = statusInfo['label'] as String;
+      final icon = statusInfo['icon'] as IconData;
+      final color = statusInfo['color'] as Color;
+
+      if (status == currentStatus) {
+        buttons.add(
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: color, width: 2),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 16, color: color),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      } else if (_canTransitionTo(currentStatus, status)) {
+        buttons.add(
+          OutlinedButton.icon(
+            onPressed: isUpdating
+                ? null
+                : () => onUpdateStatus?.call(status),
+            icon: isUpdating
+                ? const SizedBox(
+                    height: 14,
+                    width: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(icon, size: 16),
+            label: Text(label),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: color,
+              side: BorderSide(color: color),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+          ),
+        );
+      }
+    }
+
+    return buttons;
+  }
+
+  bool _canTransitionTo(String current, String target) {
+    if (current == 'cancelled' || current == 'completed') {
+      return false;
+    }
+
+    final flow = ['pending', 'confirmed', 'preparing', 'ready', 'completed'];
+    final currentIndex = flow.indexOf(current);
+    final targetIndex = flow.indexOf(target);
+
+    if (currentIndex == -1 || targetIndex == -1) {
+      return target == 'cancelled';
+    }
+
+    return targetIndex == currentIndex + 1 || target == 'cancelled';
+  }
+
   Color _getStatusColor(String status) {
     switch (status.toLowerCase()) {
       case 'completed':
         return Colors.green;
+      case 'ready':
+        return Colors.purple;
+      case 'preparing':
+        return Colors.orange;
+      case 'confirmed':
+        return Colors.blue;
       case 'pending':
         return Colors.orange;
       case 'cancelled':
