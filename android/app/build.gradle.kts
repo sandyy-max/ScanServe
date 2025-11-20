@@ -32,7 +32,7 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing core for the release build.
+            // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
         }
@@ -41,9 +41,4 @@ android {
 
 flutter {
     source = "../.."
-}
-
-dependencies {
-    debugImplementation(files("libs/eSewaPaymentSdk-debug.aar"))
-    releaseImplementation(files("libs/eSewaPaymentSdk-release.aar"))
 }

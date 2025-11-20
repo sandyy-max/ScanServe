@@ -5,7 +5,7 @@ const jwt = require('jsonwebtoken');
 const generateToken = (userId) => {
   return jwt.sign(
     { id: userId, type: 'user' },
-    process.env.JWT_SECRET || 'your_jwt_secret_key_here',
+    process.env.JWT_SECRET || 'G8/a6sVfvSK0Sqfu16CDZForMYwoI2GEgrSwkm22Akq5/Jp2WgKvpPw+9tLHJZXMvLnMxAvtpfWVNrNftKQheQ==',
     { expiresIn: '7d' }
   );
 };

@@ -5,7 +5,7 @@ const jwt = require('jsonwebtoken');
 const generateToken = (hotelId) => {
   return jwt.sign(
     { id: hotelId, type: 'hotel' },
-    process.env.JWT_SECRET || '0d955298e62515144bda875d28cd51b4844ec317b875ac418be6b5f3322880fe',
+    process.env.JWT_SECRET || 'G8/a6sVfvSK0Sqfu16CDZForMYwoI2GEgrSwkm22Akq5/Jp2WgKvpPw+9tLHJZXMvLnMxAvtpfWVNrNftKQheQ==',
     { expiresIn: '7d' }
   );
 };
