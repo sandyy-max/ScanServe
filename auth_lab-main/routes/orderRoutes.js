@@ -16,5 +16,8 @@ router.post('/', authMiddleware.verifyToken, orderController.createOrder);
 // Update order status (for restaurants)
 router.put('/:orderId/status', authMiddleware.verifyToken, orderController.updateOrderStatus);
 
+// Cancel order (for customers)
+router.delete('/:orderId', authMiddleware.verifyToken, orderController.cancelOrder);
+
 module.exports = router;
 

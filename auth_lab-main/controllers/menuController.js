@@ -1,5 +1,16 @@
+const mongoose = require('mongoose');
+const QRCode = require('qrcode');
+const PDFDocument = require('pdfkit');
 const MenuItem = require('../models/MenuItem');
 const Hotel = require('../models/Hotel');
+const { buildMenuUrl } = require('../utils/menuUrl');
+const findHotel = async (identifier, projection = 'restaurantName contact menuSlug wifiNetworkName wifiPassword') => {
+  if (!identifier) return null;
+  const query = mongoose.Types.ObjectId.isValid(identifier)
+    ? { _id: identifier }
+    : { menuSlug: identifier };
+  return Hotel.findOne(query).select(projection);
+};
 
 // Helpers
 const ensureRestaurant = (req, res) => {
@@ -41,7 +52,7 @@ exports.getMenuForHotel = async (req, res) => {
       });
     }
 
-    const hotel = await Hotel.findById(hotelId).select('restaurantName contact');
+    const hotel = await findHotel(hotelId);
     if (!hotel) {
       return res.status(404).json({
         success: false,
@@ -49,10 +60,13 @@ exports.getMenuForHotel = async (req, res) => {
       });
     }
 
-    const menu = await MenuItem.find({ hotelId }).sort({ createdAt: -1 });
+    const menu = await MenuItem.find({ hotelId: hotel._id }).sort({ createdAt: -1 });
     res.json({
       success: true,
-      restaurant: hotel,
+      restaurant: {
+        ...hotel.toObject(),
+        menuUrl: buildMenuUrl(hotel)
+      },
       data: menu
     });
   } catch (err) {
@@ -62,6 +76,87 @@ exports.getMenuForHotel = async (req, res) => {
       message: 'Error fetching menu',
       error: err.message
     });
+  }
+};
+
+exports.getMenuQr = async (req, res) => {
+  try {
+    const { hotelId } = req.params;
+    if (!hotelId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Hotel ID is required'
+      });
+    }
+
+    const hotel = await findHotel(hotelId);
+    if (!hotel) {
+      return res.status(404).json({
+        success: false,
+        message: 'Restaurant not found'
+      });
+    }
+
+    const menuUrl = buildMenuUrl(hotel);
+    const qrDataUrl = await QRCode.toDataURL(menuUrl, { width: 600, margin: 1 });
+    const imageBuffer = Buffer.from(qrDataUrl.split(',')[1], 'base64');
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename=${hotel.menuSlug || hotel._id.toString()}-menu-qr.pdf`
+    );
+
+    const doc = new PDFDocument({ size: 'A4', margin: 50 });
+    doc.pipe(res);
+
+    doc.fontSize(26).text(hotel.restaurantName, { align: 'center' });
+    doc.moveDown(0.5);
+    doc.fontSize(14).fillColor('#666666').text('Scan to view our live menu', { align: 'center' });
+    doc.moveDown(1.5);
+
+    const qrSize = 260;
+    const xPosition = (doc.page.width - qrSize) / 2;
+    doc.image(imageBuffer, xPosition, doc.y, { width: qrSize, height: qrSize });
+    doc.moveDown(2);
+
+    doc.fontSize(12).fillColor('black');
+    doc.text('Menu URL:', { align: 'center' });
+    doc.fillColor('#1a73e8').text(menuUrl, {
+      align: 'center',
+      link: menuUrl,
+      underline: true
+    });
+    doc.moveDown(1.5);
+    doc.fillColor('black');
+
+    if (hotel.wifiNetworkName) {
+      doc.fontSize(14).text('Wi-Fi Details', { align: 'center' });
+      doc.moveDown(0.5);
+      doc.fontSize(12).text(`Network: ${hotel.wifiNetworkName}`, { align: 'center' });
+      if (hotel.wifiPassword) {
+        doc.text(`Password: ${hotel.wifiPassword}`, { align: 'center' });
+      }
+      doc.moveDown(1.5);
+    }
+
+    doc.fontSize(11).fillColor('#444444').text(
+      'Tip: Place this QR code on each table so guests can scan and browse the menu instantly.',
+      {
+        align: 'center'
+      }
+    );
+
+    doc.end();
+  } catch (err) {
+    console.error('Generate menu QR error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({
+        success: false,
+        message: 'Error generating QR code',
+        error: err.message
+      });
+    }
   }
 };
 

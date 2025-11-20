@@ -506,6 +506,83 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>> createOrder({
+    required String hotelId,
+    required List<Map<String, dynamic>> items,
+    String? customerName,
+    String? customerPhone,
+  }) async {
+    try {
+      final token = await _getToken();
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Please log in to place an order',
+        };
+      }
+
+      final response = await http.post(
+        Uri.parse('$baseUrl/orders'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'hotelId': hotelId,
+          'items': items,
+          if (customerName != null && customerName.isNotEmpty)
+            'customerName': customerName,
+          if (customerPhone != null && customerPhone.isNotEmpty)
+            'customerPhone': customerPhone,
+        }),
+      );
+
+      final data = jsonDecode(response.body);
+      return {
+        'success': response.statusCode == 201 && data['success'] == true,
+        'message': data['message'] ?? 'Order response received',
+        'data': data['order'],
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> cancelOrder(String orderId) async {
+    try {
+      final token = await _getToken();
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Please log in to cancel orders',
+        };
+      }
+
+      final response = await http.delete(
+        Uri.parse('$baseUrl/orders/$orderId'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+      );
+
+      final data = jsonDecode(response.body);
+      return {
+        'success': response.statusCode == 200 && data['success'] == true,
+        'message': data['message'] ?? 'Order cancelled',
+        'data': data['order'],
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
+      };
+    }
+  }
+
   // Menu management for restaurants
   Future<Map<String, dynamic>> getRestaurantMenu() async {
     try {

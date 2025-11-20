@@ -14,6 +14,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
   final _apiService = ApiService();
   List<dynamic> _orders = [];
   bool _isLoading = true;
+  String? _cancellingOrderId;
 
   @override
   void initState() {
@@ -32,6 +33,24 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
       }
       _isLoading = false;
     });
+  }
+
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> _cancelOrder(String orderId) async {
+    setState(() => _cancellingOrderId = orderId);
+    final response = await _apiService.cancelOrder(orderId);
+    if (!mounted) return;
+    _showSnack(response['message'] ?? 'Order update received');
+    setState(() => _cancellingOrderId = null);
+    if (response['success'] == true) {
+      await _loadOrderHistory();
+    }
   }
 
   @override
@@ -95,7 +114,14 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                       itemCount: _orders.length,
                       itemBuilder: (context, index) {
                         final order = _orders[index];
-                        return _OrderCard(order: order);
+                        final orderId = order['_id']?.toString() ?? '';
+                        return _OrderCard(
+                          order: order,
+                          onCancel: order['status'] == 'pending'
+                              ? () => _cancelOrder(orderId)
+                              : null,
+                          isCancelling: _cancellingOrderId == orderId,
+                        );
                       },
                     ),
                   ),
@@ -106,8 +132,14 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
 
 class _OrderCard extends StatelessWidget {
   final Map<String, dynamic> order;
+  final VoidCallback? onCancel;
+  final bool isCancelling;
 
-  const _OrderCard({required this.order});
+  const _OrderCard({
+    required this.order,
+    this.onCancel,
+    this.isCancelling = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -117,6 +149,7 @@ class _OrderCard extends StatelessWidget {
     final date = order['createdAt'] != null
         ? DateTime.parse(order['createdAt']).toString().substring(0, 10)
         : 'N/A';
+    final List<dynamic> items = order['items'] is List ? order['items'] : [];
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -173,6 +206,46 @@ class _OrderCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (items.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              ...items.map((item) {
+                final name = item['name'] ?? 'Dish';
+                final qty = item['quantity'] ?? 0;
+                final price = item['price'] ?? 0;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '$qty × $name',
+                          style: TextStyle(color: Colors.grey.shade800),
+                        ),
+                      ),
+                      Text('Rs. ${price.toString()}'),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ],
+            if (onCancel != null) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: isCancelling ? null : onCancel,
+                  icon: isCancelling
+                      ? const SizedBox(
+                          height: 16,
+                          width: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cancel_outlined),
+                  label: Text(isCancelling ? 'Cancelling...' : 'Cancel order'),
+                ),
+              ),
+            ],
           ],
         ),
       ),

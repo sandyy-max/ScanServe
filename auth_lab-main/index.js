@@ -2,6 +2,8 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 require('dotenv').config();
+const Hotel = require('./models/Hotel');
+const MenuItem = require('./models/MenuItem');
 
 const app = express();
 
@@ -35,6 +37,191 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/menu', menuRoutes);
 
+const escapeHtml = (value = '') => value
+  .toString()
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
+const renderMenuPage = (hotel, menuItems) => {
+  const itemsHtml = menuItems.length
+    ? menuItems.map(item => `
+        <div class="menu-card">
+          <div class="menu-card__header">
+            <div>
+              <h3>${escapeHtml(item.name)}</h3>
+              ${item.description ? `<p>${escapeHtml(item.description)}</p>` : ''}
+            </div>
+            <span class="menu-card__price">₹${item.price.toFixed(2)}</span>
+          </div>
+          ${item.imageUrl ? `<img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}"/>` : ''}
+        </div>
+      `).join('')
+    : '<p class="empty-state">Menu coming soon. Please check back later.</p>';
+
+  const wifiHtml = hotel.wifiNetworkName ? `
+    <section class="wifi">
+      <h2>Free Wi-Fi</h2>
+      <p><strong>Network:</strong> ${escapeHtml(hotel.wifiNetworkName)}</p>
+      ${hotel.wifiPassword ? `<p><strong>Password:</strong> ${escapeHtml(hotel.wifiPassword)}</p>` : ''}
+    </section>
+  ` : '';
+
+  return `
+  <!DOCTYPE html>
+  <html lang="en">
+    <head>
+      <meta charset="UTF-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <title>${escapeHtml(hotel.restaurantName)} • Menu</title>
+      <style>
+        :root {
+          font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+          color: #1f2933;
+          background-color: #f7f9fc;
+        }
+        body {
+          margin: 0;
+          padding: 0;
+          background: #f7f9fc;
+        }
+        .page {
+          max-width: 960px;
+          margin: 0 auto;
+          padding: 32px 16px 64px;
+        }
+        header {
+          text-align: center;
+          margin-bottom: 32px;
+        }
+        header h1 {
+          margin: 0 0 12px;
+          font-size: 2.5rem;
+        }
+        header p {
+          margin: 4px 0;
+          color: #4b5563;
+        }
+        .menu-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+          gap: 16px;
+        }
+        .menu-card {
+          background: #fff;
+          border-radius: 16px;
+          padding: 20px;
+          box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+        }
+        .menu-card__header {
+          display: flex;
+          justify-content: space-between;
+          gap: 16px;
+          align-items: flex-start;
+        }
+        .menu-card h3 {
+          margin: 0;
+          font-size: 1.2rem;
+        }
+        .menu-card p {
+          margin: 6px 0 0;
+          color: #6b7280;
+          font-size: 0.95rem;
+        }
+        .menu-card__price {
+          font-weight: 600;
+          color: #111827;
+          font-size: 1.1rem;
+        }
+        .menu-card img {
+          width: 100%;
+          height: 180px;
+          object-fit: cover;
+          margin-top: 16px;
+          border-radius: 12px;
+        }
+        .wifi, .empty-state {
+          background: #fff;
+          border-radius: 16px;
+          padding: 20px;
+          margin-bottom: 24px;
+          box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+        }
+        .wifi h2 {
+          margin-top: 0;
+        }
+        footer {
+          text-align: center;
+          margin-top: 48px;
+          color: #94a3b8;
+          font-size: 0.85rem;
+        }
+      </style>
+    </head>
+    <body>
+      <main class="page">
+        <header>
+          <h1>${escapeHtml(hotel.restaurantName)}</h1>
+          <p>Scan • Browse • Order</p>
+          ${hotel.contact ? `<p>Contact: ${escapeHtml(hotel.contact)}</p>` : ''}
+        </header>
+        ${wifiHtml}
+        <section class="menu-grid">
+          ${itemsHtml}
+        </section>
+        <footer>
+          Powered by Scan Serve
+        </footer>
+      </main>
+    </body>
+  </html>
+  `;
+};
+
+const renderMenuError = (message) => `
+  <!DOCTYPE html>
+  <html lang="en">
+    <head>
+      <meta charset="UTF-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <title>Menu not available</title>
+      <style>
+        body {
+          font-family: 'Inter', system-ui, sans-serif;
+          background: #f7f9fc;
+          min-height: 100vh;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin: 0;
+        }
+        .card {
+          background: #fff;
+          padding: 32px;
+          border-radius: 16px;
+          box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+          max-width: 420px;
+          text-align: center;
+        }
+        h1 {
+          margin-top: 0;
+        }
+        p {
+          color: #6b7280;
+        }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <h1>We can't find that menu</h1>
+        <p>${escapeHtml(message)}</p>
+      </div>
+    </body>
+  </html>
+`;
+
 // Root Route
 app.get('/', (req, res) => {
   res.json({ 
@@ -52,6 +239,23 @@ app.get('/', (req, res) => {
       }
     }
   });
+});
+
+app.get('/menu/:slug', async (req, res) => {
+  res.set('Content-Type', 'text/html; charset=utf-8');
+  res.set('Cache-Control', 'public, max-age=60');
+  try {
+    const hotel = await Hotel.findOne({ menuSlug: req.params.slug }).select('restaurantName contact wifiNetworkName wifiPassword');
+    if (!hotel) {
+      return res.status(404).send(renderMenuError('This restaurant has not published their menu yet.'));
+    }
+
+    const menuItems = await MenuItem.find({ hotelId: hotel._id, available: true }).sort({ createdAt: 1 });
+    res.send(renderMenuPage(hotel, menuItems));
+  } catch (error) {
+    console.error('Public menu render error:', error);
+    res.status(500).send(renderMenuError('Something went wrong. Please try again in a moment.'));
+  }
 });
 
 // Error handling middleware

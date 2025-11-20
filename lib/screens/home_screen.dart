@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../services/api_service.dart';
 import '../services/esewa_gateway.dart';
@@ -195,29 +196,128 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _handleScanResult(String rawValue) async {
     final scannedValue = rawValue.trim();
-    if (!mounted) return;
+    if (!mounted || scannedValue.isEmpty) return;
 
-    if (scannedValue.toLowerCase().startsWith(_menuQrPrefix)) {
-      final hotelId = scannedValue.substring(_menuQrPrefix.length);
-      if (hotelId.isNotEmpty) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => PublicMenuScreen(
-              hotelId: hotelId,
-            ),
-          ),
-        );
-        return;
-      }
+    final menuIdentifier = _extractMenuIdentifier(scannedValue);
+    if (menuIdentifier != null) {
+      _openPublicMenu(menuIdentifier);
+      return;
     }
 
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Scanned: $scannedValue')),
     );
   }
 
+  void _openPublicMenu(String identifier) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => PublicMenuScreen(
+          hotelId: identifier,
+        ),
+      ),
+    );
+  }
+
+  String? _extractMenuIdentifier(String source) {
+    if (source.isEmpty) return null;
+    final normalized = source.trim();
+
+    if (normalized.toLowerCase().startsWith(_menuQrPrefix)) {
+      final slug = normalized.substring(_menuQrPrefix.length);
+      return slug.isNotEmpty ? slug : null;
+    }
+
+    final uri = Uri.tryParse(normalized);
+    if (uri == null) return null;
+
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (segments.length >= 2 && segments.first.toLowerCase() == 'menu') {
+      return segments[1];
+    }
+
+    return null;
+  }
+
+  String? _getRestaurantIdentifier() {
+    final dynamic slug = _userData?['menuSlug'];
+    if (slug is String && slug.trim().isNotEmpty) {
+      return slug.trim();
+    }
+    final id = _userData?['_id']?.toString() ?? _userData?['id']?.toString();
+    return (id == null || id.isEmpty) ? null : id;
+  }
+
+  String _resolvePublicBaseUrl() {
+    final base = _apiService.baseUrl;
+    return base.endsWith('/api') ? base.substring(0, base.length - 4) : base;
+  }
+
+  Future<void> _downloadMenuQrPdf() async {
+    final identifier = _getRestaurantIdentifier();
+    if (identifier == null) {
+      _showSnack('Restaurant info missing. Please reload profile.');
+      return;
+    }
+
+    final downloadUrl = '${_resolvePublicBaseUrl()}/api/menu/$identifier/qr';
+    final uri = Uri.parse(downloadUrl);
+    final launched = await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    );
+
+    if (!launched) {
+      _showSnack('Unable to open QR download link.');
+    }
+  }
+
+  Future<void> _openMenuInBrowser() async {
+    final link = _getRestaurantMenuLink();
+    if (link == null) {
+      _showSnack('Menu link unavailable yet.');
+      return;
+    }
+
+    final uri = Uri.tryParse(link);
+    if (uri == null) {
+      _showSnack('Menu link is invalid.');
+      return;
+    }
+
+    final launched = await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    );
+
+    if (!launched) {
+      _showSnack('Unable to open menu link.');
+    }
+  }
+
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
   String? _getRestaurantMenuLink() {
+    final dynamic menuUrl = _userData?['menuUrl'];
+    if (menuUrl is String && menuUrl.trim().isNotEmpty) {
+      return menuUrl.trim();
+    }
+
+    final dynamic menuSlug = _userData?['menuSlug'];
+    if (menuSlug is String && menuSlug.trim().isNotEmpty) {
+      final base = _apiService.baseUrl;
+      final normalizedBase =
+          base.endsWith('/api') ? base.substring(0, base.length - 4) : base;
+      return '$normalizedBase/menu/${menuSlug.trim()}';
+    }
+
     final id =
         _userData?['_id']?.toString() ?? _userData?['id']?.toString() ?? '';
     if (id.isEmpty) return null;
@@ -226,10 +326,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _copyMenuLink(String link) async {
     await Clipboard.setData(ClipboardData(text: link));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Menu link copied to clipboard')),
-    );
+    _showSnack('Menu link copied to clipboard');
   }
 
   void _openEsewaPaymentSheet() {
@@ -412,83 +509,110 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFEFF3),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: QrImageView(
-                data: link,
-                size: 90,
-                backgroundColor: Colors.transparent,
-                eyeStyle: const QrEyeStyle(
-                  eyeShape: QrEyeShape.square,
-                  color: Color(0xFF4A0E1A),
-                ),
-                dataModuleStyle: const QrDataModuleStyle(
-                  dataModuleShape: QrDataModuleShape.square,
-                  color: Color(0xFF4A0E1A),
-                ),
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Share digital menu',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFEFF3),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: QrImageView(
+                    data: link,
+                    size: 96,
+                    backgroundColor: Colors.transparent,
+                    eyeStyle: const QrEyeStyle(
+                      eyeShape: QrEyeShape.square,
+                      color: Color(0xFF4A0E1A),
+                    ),
+                    dataModuleStyle: const QrDataModuleStyle(
+                      dataModuleShape: QrDataModuleShape.square,
                       color: Color(0xFF4A0E1A),
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Guests scan this QR to view your live menu.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey.shade700,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => PublicMenuScreen(
-                                  hotelId: link.replaceFirst(_menuQrPrefix, ''),
-                                  restaurantName: _userData?['restaurantName'],
-                                ),
-                              ),
-                            );
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF4A0E1A),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                          ),
-                          child: const Text('Preview Menu'),
+                      const Text(
+                        'Generate & share QR',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF4A0E1A),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        tooltip: 'Copy link',
-                        onPressed: () => _copyMenuLink(link),
-                        icon: const Icon(Icons.copy_rounded),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Download a printable QR for every table or share the link instantly.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () => _copyMenuLink(link),
+                          icon: const Icon(Icons.copy_rounded, size: 18),
+                          label: const Text('Copy menu link'),
+                        ),
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: _downloadMenuQrPdf,
+                    icon: const Icon(Icons.download_rounded),
+                    label: const Text('Download QR PDF'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF4A0E1A),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      final identifier = _extractMenuIdentifier(link);
+                      if (identifier == null) {
+                        _showSnack('Unable to open menu link');
+                        return;
+                      }
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => PublicMenuScreen(
+                            hotelId: identifier,
+                            restaurantName: _userData?['restaurantName'],
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.auto_fix_high_outlined),
+                    label: const Text('View live menu'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF4A0E1A),
+                      side: const BorderSide(color: Color(0xFF4A0E1A)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

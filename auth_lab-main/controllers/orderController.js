@@ -177,3 +177,54 @@ exports.updateOrderStatus = async (req, res) => {
   }
 };
 
+// Cancel order (for customers)
+exports.cancelOrder = async (req, res) => {
+  try {
+    if (req.userType !== 'user') {
+      return res.status(403).json({
+        success: false,
+        message: 'Only customers can cancel orders'
+      });
+    }
+
+    const { orderId } = req.params;
+    if (!orderId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order ID is required'
+      });
+    }
+
+    const order = await Order.findOne({ _id: orderId, customerId: req.userId });
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found'
+      });
+    }
+
+    if (!['pending', 'confirmed'].includes(order.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only pending or confirmed orders can be cancelled'
+      });
+    }
+
+    order.status = 'cancelled';
+    await order.save();
+
+    res.json({
+      success: true,
+      message: 'Order cancelled successfully',
+      order
+    });
+  } catch (err) {
+    console.error('Cancel order error:', err);
+    res.status(500).json({
+      success: false,
+      message: 'Error cancelling order',
+      error: err.message
+    });
+  }
+};
+

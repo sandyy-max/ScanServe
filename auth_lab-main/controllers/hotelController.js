@@ -1,5 +1,6 @@
 const Hotel = require('../models/Hotel');
 const jwt = require('jsonwebtoken');
+const { buildMenuUrl } = require('../utils/menuUrl');
 
 // Generate JWT Token
 const generateToken = (hotelId) => {
@@ -9,6 +10,18 @@ const generateToken = (hotelId) => {
     { expiresIn: '7d' }
   );
 };
+
+const hotelPayload = (hotel) => ({
+  id: hotel._id,
+  restaurantName: hotel.restaurantName,
+  contact: hotel.contact,
+  panNumber: hotel.panNumber,
+  isVerified: hotel.isVerified,
+  menuSlug: hotel.menuSlug,
+  menuUrl: buildMenuUrl(hotel),
+  wifiNetworkName: hotel.wifiNetworkName || null,
+  wifiPassword: hotel.wifiPassword || null
+});
 
 // Register Hotel
 exports.register = async (req, res) => {
@@ -78,13 +91,7 @@ exports.register = async (req, res) => {
       success: true,
       message: "Restaurant registered successfully",
       token,
-      hotel: {
-        id: newHotel._id,
-        restaurantName: newHotel.restaurantName,
-        contact: newHotel.contact,
-        panNumber: newHotel.panNumber,
-        isVerified: newHotel.isVerified
-      }
+      hotel: hotelPayload(newHotel)
     });
   } catch (err) {
     console.error('Restaurant registration error:', err);
@@ -134,13 +141,7 @@ exports.login = async (req, res) => {
       success: true,
       message: "Login successful",
       token,
-      hotel: {
-        id: hotel._id,
-        restaurantName: hotel.restaurantName,
-        contact: hotel.contact,
-        panNumber: hotel.panNumber,
-        isVerified: hotel.isVerified
-      }
+      hotel: hotelPayload(hotel)
     });
   } catch (err) {
     console.error('Restaurant login error:', err);
@@ -166,7 +167,10 @@ exports.getProfile = async (req, res) => {
 
     res.json({
       success: true,
-      hotel
+      hotel: {
+        ...hotel.toObject(),
+        menuUrl: buildMenuUrl(hotel)
+      }
     });
   } catch (err) {
     console.error('Get hotel profile error:', err);
@@ -181,7 +185,7 @@ exports.getProfile = async (req, res) => {
 // Update Hotel Profile
 exports.updateProfile = async (req, res) => {
   try {
-    const { restaurantName, contact, panNumber } = req.body;
+    const { restaurantName, contact, panNumber, wifiNetworkName, wifiPassword } = req.body;
     
     const updateData = {};
     if (contact) {
@@ -217,6 +221,14 @@ exports.updateProfile = async (req, res) => {
       updateData.restaurantName = restaurantName.trim();
     }
 
+    if (wifiNetworkName !== undefined) {
+      updateData.wifiNetworkName = wifiNetworkName?.trim() || undefined;
+    }
+
+    if (wifiPassword !== undefined) {
+      updateData.wifiPassword = wifiPassword?.trim() || undefined;
+    }
+
     const updatedHotel = await Hotel.findByIdAndUpdate(
       req.userId,
       updateData,
@@ -233,7 +245,10 @@ exports.updateProfile = async (req, res) => {
     res.json({
       success: true,
       message: "Profile updated successfully",
-      hotel: updatedHotel
+      hotel: {
+        ...updatedHotel.toObject(),
+        menuUrl: buildMenuUrl(updatedHotel)
+      }
     });
   } catch (err) {
     console.error('Update restaurant profile error:', err);

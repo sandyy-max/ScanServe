@@ -10,7 +10,8 @@ router.put('/:itemId', authMiddleware.verifyToken, menuController.updateMenuItem
 router.patch('/:itemId/availability', authMiddleware.verifyToken, menuController.toggleMenuAvailability);
 router.delete('/:itemId', authMiddleware.verifyToken, menuController.deleteMenuItem);
 
-// Public menu by hotel ID
+// Public menu by hotel ID or slug
+router.get('/:hotelId/qr', menuController.getMenuQr);
 router.get('/:hotelId', menuController.getMenuForHotel);
 
 module.exports = router;
