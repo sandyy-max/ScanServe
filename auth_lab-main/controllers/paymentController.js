@@ -101,3 +101,34 @@ exports.createPayment = async (req, res) => {
   }
 };
 
+exports.getRestaurantPayments = async (req, res) => {
+  try {
+    if (req.userType !== 'hotel') {
+      return res.status(403).json({
+        success: false,
+        message: 'Only restaurants can access payment history'
+      });
+    }
+
+    const orders = await Order.find({ hotelId: req.userId }).select('_id');
+    const orderIds = orders.map(order => order._id);
+
+    const payments = await Payment.find({ orderId: { $in: orderIds } })
+      .populate('orderId', 'total items customerName customerPhone status')
+      .populate('customerId', 'name email phoneNumber')
+      .sort({ createdAt: -1 });
+
+    res.json({
+      success: true,
+      payments: payments
+    });
+  } catch (err) {
+    console.error('Get restaurant payments error:', err);
+    res.status(500).json({
+      success: false,
+      message: 'Error fetching payments',
+      error: err.message
+    });
+  }
+};
+

@@ -10,6 +10,7 @@ import 'payment_history_screen.dart';
 import 'profile_screen.dart';
 import 'public_menu_screen.dart';
 import 'qr_scanner_screen.dart';
+import 'analytics_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -198,15 +199,26 @@ class _HomeScreenState extends State<HomeScreen> {
     final scannedValue = rawValue.trim();
     if (!mounted || scannedValue.isEmpty) return;
 
+    setState(() => _isLoading = true);
+    
     final menuIdentifier = _extractMenuIdentifier(scannedValue);
-    if (menuIdentifier != null) {
+    if (menuIdentifier != null && menuIdentifier.isNotEmpty) {
+      setState(() => _isLoading = false);
       _openPublicMenu(menuIdentifier);
       return;
     }
 
-    if (!mounted) return;
+    if (!mounted) {
+      setState(() => _isLoading = false);
+      return;
+    }
+    
+    setState(() => _isLoading = false);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Scanned: $scannedValue')),
+      SnackBar(
+        content: Text('Invalid QR code. Please scan a valid menu QR code.'),
+        backgroundColor: Colors.red,
+      ),
     );
   }
 
@@ -234,8 +246,25 @@ class _HomeScreenState extends State<HomeScreen> {
     if (uri == null) return null;
 
     final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-    if (segments.length >= 2 && segments.first.toLowerCase() == 'menu') {
-      return segments[1];
+    
+    int menuIndex = -1;
+    for (int i = 0; i < segments.length; i++) {
+      if (segments[i].toLowerCase() == 'menu') {
+        menuIndex = i;
+        break;
+      }
+    }
+    
+    if (menuIndex >= 0 && menuIndex + 1 < segments.length) {
+      return segments[menuIndex + 1];
+    }
+    
+    if (segments.isNotEmpty && segments.last.isNotEmpty) {
+      final lastSegment = segments.last;
+      if (lastSegment.length == 24 && RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(lastSegment)) {
+        return lastSegment;
+      }
+      return lastSegment;
     }
 
     return null;
@@ -437,17 +466,42 @@ class _HomeScreenState extends State<HomeScreen> {
                                   );
                                   if (!mounted) return;
                                   Navigator.pop(modalContext);
-                                  ScaffoldMessenger.of(this.context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                          'Opening eSewa. Complete payment to finish.'),
+                                  if (!mounted) return;
+                                  showDialog(
+                                    context: this.context,
+                                    barrierDismissible: false,
+                                    builder: (dialogContext) => AlertDialog(
+                                      title: const Row(
+                                        children: [
+                                          Icon(Icons.info_outline, color: Color(0xFF4A0E1A)),
+                                          SizedBox(width: 8),
+                                          Text('Payment Instructions'),
+                                        ],
+                                      ),
+                                      content: const Text(
+                                        'eSewa app has been opened. Please complete the payment there.\n\n'
+                                        'After payment:\n'
+                                        '• Return to this app\n'
+                                        '• Check Payment History to verify\n'
+                                        '• Payment status will update automatically',
+                                        style: TextStyle(height: 1.5),
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () => Navigator.pop(dialogContext),
+                                          child: const Text('Got it', style: TextStyle(color: Color(0xFF4A0E1A))),
+                                        ),
+                                      ],
                                     ),
                                   );
                                 } catch (e) {
                                   if (mounted) {
+                                    Navigator.pop(modalContext);
                                     ScaffoldMessenger.of(this.context).showSnackBar(
                                       SnackBar(
-                                        content: Text(e.toString()),
+                                        content: Text('Payment error: ${e.toString().replaceAll('Exception: ', '')}'),
+                                        backgroundColor: Colors.red,
+                                        duration: const Duration(seconds: 4),
                                       ),
                                     );
                                   }
@@ -1133,9 +1187,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     onBack: () => setState(() => _currentIndex = 0),
                   )
                 : _currentIndex == 2
-                    ? PaymentHistoryScreen(
-                        onBack: () => setState(() => _currentIndex = 0),
-                      )
+                    ? (_isRestaurant
+                        ? const AnalyticsScreen()
+                        : PaymentHistoryScreen(
+                            onBack: () => setState(() => _currentIndex = 0),
+                          ))
                     : ProfileScreen(
                         onBack: () => setState(() => _currentIndex = 0),
                       ),
@@ -1171,8 +1227,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       onTap: () => setState(() => _currentIndex = 1),
                     ),
                     _NavBarItem(
-                      icon: Icons.receipt_long,
-                      label: 'Payments',
+                      icon: _isRestaurant ? Icons.analytics : Icons.receipt_long,
+                      label: _isRestaurant ? 'Analytics' : 'Payments',
                       isSelected: _currentIndex == 2,
                       onTap: () => setState(() => _currentIndex = 2),
                     ),

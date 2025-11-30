@@ -18,7 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _apiService = ApiService();
   bool _rememberMe = false;
   bool _isLoading = false;
-  String _loginType = 'customer'; // customer or restaurant
+  String _loginType = 'customer';
 
   @override
   void dispose() {
@@ -35,13 +35,11 @@ class _LoginScreenState extends State<LoginScreen> {
         Map<String, dynamic> response;
 
         if (_loginType == 'customer') {
-          // Customer login with email
           response = await _apiService.loginCustomer(
             email: _emailController.text.trim(),
             password: _passwordController.text,
           );
         } else {
-          // Hotel login with contact number
           response = await _apiService.loginHotel(
             contact: _emailController.text.trim(),
             password: _passwordController.text,
@@ -51,7 +49,6 @@ class _LoginScreenState extends State<LoginScreen> {
         setState(() => _isLoading = false);
 
         if (response['success']) {
-          // Navigate to home screen
           if (mounted) {
             Navigator.pushReplacement(
               context,
@@ -59,7 +56,6 @@ class _LoginScreenState extends State<LoginScreen> {
             );
           }
         } else {
-          // Show error message
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -114,6 +110,13 @@ class _LoginScreenState extends State<LoginScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const SizedBox(height: 20),
+                      Image.asset(
+                        'assets/images/logo.png',
+                        height: 120,
+                        width: 120,
+                        fit: BoxFit.contain,
+                      ),
+                      const SizedBox(height: 24),
                       Text(
                         'Login To Continue',
                         style: Theme.of(context).textTheme.headlineMedium?.copyWith(
@@ -130,7 +133,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 24),
 
-                      // Login type selector
                       Container(
                         padding: const EdgeInsets.all(4),
                         decoration: BoxDecoration(

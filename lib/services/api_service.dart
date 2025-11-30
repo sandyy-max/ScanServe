@@ -1,44 +1,54 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class ApiService {
-  // static const String baseUrl = 'http://localhost:3000/api';
-  final String baseUrl = "http://192.168.1.65:3000/api";
+  String get baseUrl => dotenv.env['API_BASE_URL'] ?? 'https://len-broodiest-zain.ngrok-free.dev/api';
 
+  bool get _isUsingNgrok => baseUrl.contains('ngrok');
+
+  Map<String, String> _getHeaders({String? token}) {
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+    };
+    
+    if (token != null) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    
+    if (_isUsingNgrok) {
+      headers['ngrok-skip-browser-warning'] = 'true';
+    }
+    
+    return headers;
+  }
   
-  // Get stored token
   Future<String?> _getToken() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString('token');
   }
 
-  // Get stored user type
   Future<String?> _getUserTypeFromStorage() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString('userType');
   }
 
-  // Save token and user type
   Future<void> _saveAuth(String token, String userType) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('token', token);
     await prefs.setString('userType', userType);
   }
 
-  // Clear auth data
   Future<void> clearAuth() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('token');
     await prefs.remove('userType');
   }
 
-  // Get user type
   Future<String?> getUserType() async {
     return await _getUserTypeFromStorage();
   }
-
-  // Register Customer
   Future<Map<String, dynamic>> registerCustomer({
     required String name,
     required String email,
@@ -49,7 +59,7 @@ class ApiService {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/users/register'),
-        headers: {'Content-Type': 'application/json'},
+        headers: _getHeaders(),
         body: jsonEncode({
           'name': name,
           'email': email,
@@ -97,7 +107,6 @@ class ApiService {
     }
   }
 
-  // Register Hotel/Restaurant
   Future<Map<String, dynamic>> registerHotel({
     required String restaurantName,
     required String contact,
@@ -107,7 +116,7 @@ class ApiService {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/hotels/register'),
-        headers: {'Content-Type': 'application/json'},
+        headers: _getHeaders(),
         body: jsonEncode({
           'restaurantName': restaurantName,
           'contact': contact,
@@ -156,7 +165,6 @@ class ApiService {
     }
   }
 
-  // Login Customer
   Future<Map<String, dynamic>> loginCustomer({
     required String email,
     required String password,
@@ -164,7 +172,7 @@ class ApiService {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/users/login'),
-        headers: {'Content-Type': 'application/json'},
+        headers: _getHeaders(),
         body: jsonEncode({
           'email': email,
           'password': password,
@@ -209,7 +217,6 @@ class ApiService {
     }
   }
 
-  // Login Hotel/Restaurant
   Future<Map<String, dynamic>> loginHotel({
     required String contact,
     required String password,
@@ -217,7 +224,7 @@ class ApiService {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/hotels/login'),
-        headers: {'Content-Type': 'application/json'},
+        headers: _getHeaders(),
         body: jsonEncode({
           'contact': contact,
           'password': password,
@@ -262,7 +269,6 @@ class ApiService {
     }
   }
 
-  // Get Profile
   Future<Map<String, dynamic>> getProfile() async {
     try {
       final token = await _getToken();
@@ -281,10 +287,7 @@ class ApiService {
 
       final response = await http.get(
         Uri.parse(endpoint),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
       );
 
       if (response.statusCode == 200) {
@@ -323,7 +326,6 @@ class ApiService {
     }
   }
 
-  // Get Order History
   Future<Map<String, dynamic>> getOrderHistory() async {
     try {
       final token = await _getToken();
@@ -338,10 +340,7 @@ class ApiService {
 
       final response = await http.get(
         Uri.parse('$baseUrl/orders/history'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
       );
 
       if (response.statusCode == 200) {
@@ -384,7 +383,6 @@ class ApiService {
     }
   }
 
-  // Get Payment History
   Future<Map<String, dynamic>> getPaymentHistory() async {
     try {
       final token = await _getToken();
@@ -399,10 +397,7 @@ class ApiService {
 
       final response = await http.get(
         Uri.parse('$baseUrl/payments/history'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
       );
 
       if (response.statusCode == 200) {
@@ -445,7 +440,6 @@ class ApiService {
     }
   }
 
-  // Get Restaurant Orders
   Future<Map<String, dynamic>> getRestaurantOrders() async {
     try {
       final token = await _getToken();
@@ -460,10 +454,7 @@ class ApiService {
 
       final response = await http.get(
         Uri.parse('$baseUrl/orders'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
       );
 
       if (response.statusCode == 200) {
@@ -523,10 +514,7 @@ class ApiService {
 
       final response = await http.post(
         Uri.parse('$baseUrl/orders'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
         body: jsonEncode({
           'hotelId': hotelId,
           'items': items,
@@ -551,7 +539,6 @@ class ApiService {
     }
   }
 
-  // Update order status (for restaurants)
   Future<Map<String, dynamic>> updateOrderStatus({
     required String orderId,
     required String status,
@@ -567,10 +554,7 @@ class ApiService {
 
       final response = await http.put(
         Uri.parse('$baseUrl/orders/$orderId/status'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
         body: jsonEncode({'status': status}),
       );
 
@@ -600,10 +584,7 @@ class ApiService {
 
       final response = await http.delete(
         Uri.parse('$baseUrl/orders/$orderId'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
       );
 
       final data = jsonDecode(response.body);
@@ -620,7 +601,6 @@ class ApiService {
     }
   }
 
-  // Menu management for restaurants
   Future<Map<String, dynamic>> getRestaurantMenu() async {
     try {
       final token = await _getToken();
@@ -634,10 +614,7 @@ class ApiService {
 
       final response = await http.get(
         Uri.parse('$baseUrl/menu/me'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
       );
 
       if (response.statusCode == 200) {
@@ -695,10 +672,7 @@ class ApiService {
 
       final response = await http.post(
         Uri.parse('$baseUrl/menu'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
         body: jsonEncode({
           'name': name,
           'price': price,
@@ -745,10 +719,7 @@ class ApiService {
 
       final response = await http.put(
         Uri.parse('$baseUrl/menu/$itemId'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
         body: jsonEncode({
           if (name != null) 'name': name,
           if (description != null) 'description': description,
@@ -792,10 +763,7 @@ class ApiService {
 
       final response = await http.patch(
         Uri.parse('$baseUrl/menu/$itemId/availability'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
         body: jsonEncode({'available': available}),
       );
 
@@ -831,10 +799,7 @@ class ApiService {
 
       final response = await http.delete(
         Uri.parse('$baseUrl/menu/$itemId'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
       );
 
       final data = jsonDecode(response.body);
@@ -860,9 +825,7 @@ class ApiService {
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/menu/$hotelId'),
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(),
       );
 
       final data = jsonDecode(response.body);
@@ -878,6 +841,114 @@ class ApiService {
         'message': data['message'] ?? 'Failed to fetch menu',
         'data': [],
       };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
+        'data': [],
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> getRestaurantAnalytics() async {
+    try {
+      final token = await _getToken();
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Not authenticated',
+          'data': {},
+        };
+      }
+
+      final response = await http.get(
+        Uri.parse('$baseUrl/analytics'),
+        headers: _getHeaders(token: token),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true) {
+          return {
+            'success': true,
+            'data': data['data'] ?? {},
+          };
+        }
+        return {
+          'success': false,
+          'message': data['message'] ?? 'Failed to fetch analytics',
+          'data': {},
+        };
+      } else {
+        try {
+          final data = jsonDecode(response.body);
+          return {
+            'success': false,
+            'message': data['message'] ?? 'Failed to fetch analytics',
+            'data': {},
+          };
+        } catch (_) {
+          return {
+            'success': false,
+            'message': 'Failed to fetch analytics with status ${response.statusCode}',
+            'data': {},
+          };
+        }
+      }
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
+        'data': {},
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> getRestaurantPayments() async {
+    try {
+      final token = await _getToken();
+      if (token == null) {
+        return {
+          'success': false,
+          'message': 'Not authenticated',
+          'data': [],
+        };
+      }
+
+      final response = await http.get(
+        Uri.parse('$baseUrl/payments/restaurant'),
+        headers: _getHeaders(token: token),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true) {
+          return {
+            'success': true,
+            'data': data['payments'] ?? data['data'] ?? [],
+          };
+        }
+        return {
+          'success': false,
+          'message': data['message'] ?? 'Failed to fetch payments',
+          'data': [],
+        };
+      } else {
+        try {
+          final data = jsonDecode(response.body);
+          return {
+            'success': false,
+            'message': data['message'] ?? 'Failed to fetch payments',
+            'data': [],
+          };
+        } catch (_) {
+          return {
+            'success': false,
+            'message': 'Failed to fetch payments with status ${response.statusCode}',
+            'data': [],
+          };
+        }
+      }
     } catch (e) {
       return {
         'success': false,
@@ -905,10 +976,7 @@ class ApiService {
 
       final response = await http.post(
         Uri.parse('$baseUrl/payments'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
+        headers: _getHeaders(token: token),
         body: jsonEncode({
           'orderId': orderId,
           'amount': amount,

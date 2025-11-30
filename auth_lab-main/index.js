@@ -9,7 +9,23 @@ const app = express();
 
 // Middleware
 app.use(express.json());
-app.use(cors());
+
+// Ngrok warning page bypass (for free tier)
+app.use((req, res, next) => {
+  // Bypass ngrok warning page by setting ngrok-skip-browser-warning header
+  if (req.headers['ngrok-skip-browser-warning']) {
+    // Already set, continue
+  }
+  next();
+});
+
+// CORS configuration for mobile access
+app.use(cors({
+  origin: '*', // Allow all origins for mobile development
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'ngrok-skip-browser-warning'],
+  credentials: false
+}));
 
 // MongoDB Atlas Connection
 mongoose.connect(process.env.MONGODB_URI || "mongodb://localhost:27017/auth_lab", {
@@ -29,6 +45,7 @@ const hotelRoutes = require('./routes/hotelRoutes');
 const orderRoutes = require('./routes/orderRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const menuRoutes = require('./routes/menuRoutes');
+const analyticsRoutes = require('./routes/analyticsRoutes');
 
 // Use Routes
 app.use('/api/users', userRoutes);
@@ -36,6 +53,7 @@ app.use('/api/hotels', hotelRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/menu', menuRoutes);
+app.use('/api/analytics', analyticsRoutes);
 
 const escapeHtml = (value = '') => value
   .toString()

@@ -11,11 +11,22 @@ class QRScannerScreen extends StatefulWidget {
 
 class _QRScannerScreenState extends State<QRScannerScreen> {
   final MobileScannerController controller = MobileScannerController();
+  bool _hasScanned = false;
 
   @override
   void dispose() {
     controller.dispose();
     super.dispose();
+  }
+
+  void _handleScan(String? value) {
+    if (_hasScanned || value == null || value.isEmpty) return;
+    setState(() => _hasScanned = true);
+    Future.delayed(const Duration(milliseconds: 300), () {
+      if (mounted) {
+        Navigator.pop(context, value);
+      }
+    });
   }
 
   @override
@@ -41,14 +52,13 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
             onDetect: (capture) {
               final List<Barcode> barcodes = capture.barcodes;
               for (final barcode in barcodes) {
-                if (barcode.rawValue != null) {
-                  // Handle scanned QR code
-                  Navigator.pop(context, barcode.rawValue);
+                if (barcode.rawValue != null && !_hasScanned) {
+                  _handleScan(barcode.rawValue);
+                  break;
                 }
               }
             },
           ),
-          // Overlay with scanning area
           Center(
             child: Container(
               width: 250,
@@ -62,7 +72,6 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
               ),
             ),
           ),
-          // Instructions
           Positioned(
             bottom: 100,
             left: 0,
