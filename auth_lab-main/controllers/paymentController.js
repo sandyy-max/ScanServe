@@ -132,3 +132,60 @@ exports.getRestaurantPayments = async (req, res) => {
   }
 };
 
+// Verify eSewa payment callback
+exports.verifyEsewaPayment = async (req, res) => {
+  try {
+    const { oid, amt, refId, status } = req.query;
+
+    if (!oid || !amt || !refId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Missing payment parameters'
+      });
+    }
+
+    // Find payment by orderId (oid)
+    const payment = await Payment.findOne({ orderId: oid }).populate('orderId');
+    
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Payment not found'
+      });
+    }
+
+    // Verify amount matches
+    const expectedAmount = parseFloat(amt);
+    if (Math.abs(payment.amount - expectedAmount) > 0.01) {
+      return res.status(400).json({
+        success: false,
+        message: 'Amount mismatch'
+      });
+    }
+
+    // Update payment status
+    const isSuccess = status === 'success' || refId !== '0';
+    payment.status = isSuccess ? 'completed' : 'failed';
+    payment.transactionId = refId !== '0' ? refId : null;
+    await payment.save();
+
+    // Update order status if payment successful
+    if (isSuccess && payment.orderId) {
+      payment.orderId.status = 'completed';
+      await payment.orderId.save();
+    }
+
+    res.json({
+      success: isSuccess,
+      message: isSuccess ? 'Payment verified successfully' : 'Payment verification failed',
+      payment: payment
+    });
+  } catch (err) {
+    console.error('Verify eSewa payment error:', err);
+    res.status(500).json({
+      success: false,
+      message: 'Error verifying payment',
+      error: err.message
+    });
+  }
+};

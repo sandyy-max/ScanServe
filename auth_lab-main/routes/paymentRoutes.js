@@ -8,5 +8,7 @@ router.get('/history', authMiddleware.verifyToken, paymentController.getPaymentH
 router.get('/restaurant', authMiddleware.verifyToken, paymentController.getRestaurantPayments);
 router.post('/', authMiddleware.verifyToken, paymentController.createPayment);
 
-module.exports = router;
+// Public route for eSewa callback (no auth required)
+router.get('/verify-esewa', paymentController.verifyEsewaPayment);
 
+module.exports = router;

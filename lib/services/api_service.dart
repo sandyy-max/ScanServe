@@ -660,6 +660,7 @@ class ApiService {
     required double price,
     String? description,
     bool available = true,
+    String? imageUrl,
   }) async {
     try {
       final token = await _getToken();
@@ -678,6 +679,7 @@ class ApiService {
           'price': price,
           'description': description,
           'available': available,
+          if (imageUrl != null && imageUrl.isNotEmpty) 'imageUrl': imageUrl,
         }),
       );
 
@@ -707,6 +709,7 @@ class ApiService {
     String? description,
     double? price,
     bool? available,
+    String? imageUrl,
   }) async {
     try {
       final token = await _getToken();
@@ -725,6 +728,7 @@ class ApiService {
           if (description != null) 'description': description,
           if (price != null) 'price': price,
           if (available != null) 'available': available,
+          if (imageUrl != null) 'imageUrl': imageUrl,
         }),
       );
 
@@ -998,6 +1002,37 @@ class ApiService {
       return {
         'success': false,
         'message': data['message'] ?? 'Failed to create payment',
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Error: $e',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> verifyEsewaPayment({
+    required String orderId,
+    required String amount,
+    required String refId,
+    required String status,
+  }) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/payments/verify-esewa').replace(queryParameters: {
+          'oid': orderId,
+          'amt': amount,
+          'refId': refId,
+          'status': status,
+        }),
+        headers: _getHeaders(),
+      );
+
+      final data = jsonDecode(response.body);
+      return {
+        'success': data['success'] == true,
+        'message': data['message'] ?? 'Payment verification completed',
+        'data': data['payment'],
       };
     } catch (e) {
       return {

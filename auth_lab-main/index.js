@@ -276,6 +276,104 @@ app.get('/menu/:slug', async (req, res) => {
   }
 });
 
+// eSewa payment callback handler (web redirect page)
+app.get('/api/payments/verify-esewa', async (req, res) => {
+  const { oid, amt, refId, status } = req.query;
+  
+  // Verify payment first
+  let isSuccess = false;
+  try {
+    const paymentController = require('./controllers/paymentController');
+    const Payment = require('./models/Payment');
+    const Order = require('./models/Order');
+    
+    if (!oid || !amt || !refId) {
+      throw new Error('Missing payment parameters');
+    }
+
+    // Find payment by orderId (oid)
+    const payment = await Payment.findOne({ orderId: oid }).populate('orderId');
+    
+    if (payment) {
+      // Verify amount matches
+      const expectedAmount = parseFloat(amt);
+      if (Math.abs(payment.amount - expectedAmount) <= 0.01) {
+        // Update payment status
+        isSuccess = status === 'success' || refId !== '0';
+        payment.status = isSuccess ? 'completed' : 'failed';
+        payment.transactionId = refId !== '0' ? refId : null;
+        await payment.save();
+
+        // Update order status if payment successful
+        if (isSuccess && payment.orderId) {
+          payment.orderId.status = 'completed';
+          await payment.orderId.save();
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Payment verification error:', error);
+  }
+  
+  // Redirect to app with deep link
+  const redirectUrl = `scanserve://payment/${isSuccess ? 'success' : 'failure'}?oid=${oid || ''}&amt=${amt || ''}&refId=${refId || ''}`;
+  
+  res.set('Content-Type', 'text/html; charset=utf-8');
+  res.send(`
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Payment ${isSuccess ? 'Success' : 'Failed'}</title>
+        <style>
+          body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            background: linear-gradient(135deg, ${isSuccess ? '#4CAF50' : '#F44336'} 0%, ${isSuccess ? '#66BB6A' : '#E57373'} 100%);
+          }
+          .container {
+            text-align: center;
+            color: white;
+            padding: 2rem;
+          }
+          h1 { margin: 0 0 1rem; font-size: 2rem; }
+          p { margin: 0.5rem 0; opacity: 0.9; }
+          .spinner {
+            border: 3px solid rgba(255,255,255,0.3);
+            border-top: 3px solid white;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 2rem auto;
+          }
+          @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <h1>Payment ${isSuccess ? 'Successful!' : 'Failed'}</h1>
+          <p>Redirecting to app...</p>
+          <div class="spinner"></div>
+          <script>
+            setTimeout(() => {
+              window.location.href = '${redirectUrl}';
+            }, 1500);
+          </script>
+        </div>
+      </body>
+    </html>
+  `);
+});
+
 // Error handling middleware
 app.use((err, req, res, next) => {
   console.error(err.stack);
